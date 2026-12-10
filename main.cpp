@@ -7,6 +7,7 @@
 #include "file_util.h"
 #include "triangleVertices.h"
 #include "roomVertices.h"
+#include "backgroundVertices.h"
 
 #define STB_IMAGE_IMPLEMENTATION
 #include "stb_image.h"
@@ -16,8 +17,12 @@
 using namespace std;
 
 const char *vertexShaderSource = load_file("vertex.glsl");
-
 const char *fragmentShaderTealSource = load_file("fragment.glsl");
+
+const char *backgroundVertexShaderSource = load_file("passthroughVertex.glsl");
+const char *backgroundFragmentShaderSource = load_file("backgroundFragment.glsl");
+
+const char *foregroundFragmentShaderSource = load_file("foregroundFragment.glsl");
 
 void framebuffer_size_callback(GLFWwindow *window, int width, int height)
 {
@@ -55,9 +60,13 @@ int main()
     }
 
     unsigned int shaderProgramTriangle = compileShaderProgram(vertexShaderSource, fragmentShaderTealSource);
+    unsigned int shaderProgramBackground = compileShaderProgram(backgroundVertexShaderSource, backgroundFragmentShaderSource);
+    unsigned int shaderProgramForeground = compileShaderProgram(backgroundVertexShaderSource, foregroundFragmentShaderSource);
 
     unsigned int crateTextureID = load_texture("./images/crate.png");
+    unsigned int brickTextureID = load_texture("./images/blue_brick_64x64_claude.png");
     unsigned int plantTextureID = load_texture("./images/potted_plant_64x64_claude.png");
+    unsigned int handTextureID = load_texture("./images/hand_empty_64x64_claude.png");
 
     // First object
     unsigned int VAO_Triangle, VBO_Triangle;
@@ -92,6 +101,20 @@ int main()
     // normals
     glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, 8 * sizeof(float), (void *)(5 * sizeof(float)));
     glEnableVertexAttribArray(2);
+
+
+    //Background object
+    unsigned int VAO_Triangle_background, VBO_Triangle_background;
+    glGenVertexArrays(1, &VAO_Triangle_background);
+    glGenBuffers(1, &VBO_Triangle_background);
+    glBindBuffer(GL_ARRAY_BUFFER, VBO_Triangle_background);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(backgroundVertices), backgroundVertices, GL_STATIC_DRAW);
+    glBindVertexArray(VAO_Triangle_background);
+    // positions
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 2 * sizeof(float), (void *)0);
+    glEnableVertexAttribArray(0);
+    
+
 
     int modelToWorldPointer = glGetUniformLocation(shaderProgramTriangle, "modelToWorld");
     int worldToCameraPointer = glGetUniformLocation(shaderProgramTriangle, "worldToCamera");
@@ -177,7 +200,7 @@ int main()
     float camera_x = 0;
     float camera_z = 0;
 
-    float speed = .005f;
+    float speed = 6.f;
 
     float rotation = 0;
 
@@ -185,9 +208,16 @@ int main()
     double mouse_y = 0;
     bool last_hover = false;
 
+    double lastTime = glfwGetTime();
+
+    glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
+
     while (!glfwWindowShouldClose(window))
     {
         // Game loop
+        float now = glfwGetTime();
+        float deltaTime = now - lastTime;
+        lastTime = now;
 
         // rotation
         if (glfwGetWindowAttrib(window, GLFW_HOVERED))
@@ -200,7 +230,7 @@ int main()
                 double delta_x = x - mouse_x;
                 double delta_y = y - mouse_y;
 
-                rotation -= delta_x * .01f;
+                rotation -= delta_x * .6f * deltaTime;
             }
             else{
 
@@ -222,25 +252,30 @@ int main()
         camera_forward_z = -c;
 
         // Update
+        if (glfwGetKey(window, GLFW_KEY_ESCAPE) == GLFW_PRESS)
+        {
+            glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
+        }
+
         if (glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS)
         {
-            camera_x -= camera_right_x * speed;
-            camera_z -= camera_right_z * speed;
+            camera_x -= camera_right_x * speed * deltaTime;
+            camera_z -= camera_right_z * speed * deltaTime;
         }
         if (glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS)
         {
-            camera_x += camera_right_x * speed;
-            camera_z += camera_right_z * speed;
+            camera_x += camera_right_x * speed * deltaTime;
+            camera_z += camera_right_z * speed * deltaTime;
         }
         if (glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS)
         {
-            camera_x += camera_forward_x * speed;
-            camera_z += camera_forward_z * speed;
+            camera_x += camera_forward_x * speed * deltaTime;
+            camera_z += camera_forward_z * speed * deltaTime;
         }
         if (glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS)
         {
-            camera_x -= camera_forward_x * speed;
-            camera_z -= camera_forward_z * speed;
+            camera_x -= camera_forward_x * speed * deltaTime;
+            camera_z -= camera_forward_z * speed * deltaTime;
         }
 
         //Camera position
@@ -255,7 +290,15 @@ int main()
 
         // Draw
         glClearColor(0.f, 0.f, 0.f, 1.0f);
-        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        glClear(GL_COLOR_BUFFER_BIT );
+
+        //Background
+        glUseProgram(shaderProgramBackground);
+        glBindVertexArray(VAO_Triangle_background);
+        glDrawArrays(GL_TRIANGLES, 0, 6);
+
+        //Clear the depth buffer after the background is drawn
+        glClear(GL_DEPTH_BUFFER_BIT);
 
         // First object
         glUseProgram(shaderProgramTriangle);
@@ -295,8 +338,8 @@ int main()
 
         // Second object
         glUseProgram(shaderProgramTriangle);
-         glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, crateTextureID);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, brickTextureID);
 
         glUniformMatrix4fv(modelToWorldPointer, 1, GL_TRUE, modelToWorld_room);
         glUniformMatrix4fv(worldToCameraPointer, 1, GL_TRUE, worldToCamera);
@@ -305,6 +348,19 @@ int main()
 
         glBindVertexArray(VAO_Triangle_room);
         glDrawArrays(GL_TRIANGLES, 0, 24);
+
+
+        //Draw the foreground
+        glClear(GL_DEPTH_BUFFER_BIT );
+
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, handTextureID);
+
+
+        //Background
+        glUseProgram(shaderProgramForeground);
+        glBindVertexArray(VAO_Triangle_background);
+        glDrawArrays(GL_TRIANGLES, 0, 6);
 
         glfwSwapBuffers(window);
         glfwPollEvents();
